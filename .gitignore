@@ -1,8 +1,6 @@
 # Legacy unpacked copies and generated packages.
 /Video-skipping-and-anime-TV-series-tracking-assistant-v*/
 /Video-skipping-and-anime-TV-series-tracking-assistant-v*.zip
-/dist/*.zip
-# Keep the v4.7 download linked in README.
-!/dist/Video-skipping-and-anime-TV-series-tracking-assistant-v4.7.zip
+/dist/
 node_modules/
 __pycache__/
