@@ -5,9 +5,9 @@
   "version": "4.11.3",
   "description": "__MSG_appDesc__",
   "icons": {
-    "16": "icon.png",
-    "48": "icon.png",
-    "128": "icon.png"
+    "16": "src/icon.png",
+    "48": "src/icon.png",
+    "128": "src/icon.png"
   },
   "permissions": [
     "storage",
@@ -17,14 +17,14 @@
     "<all_urls>"
   ],
   "background": {
-    "service_worker": "background.js"
+    "service_worker": "src/background.js"
   },
   "action": {
-    "default_popup": "popup.html",
-    "default_icon": "icon.png"
+    "default_popup": "src/popup.html",
+    "default_icon": "src/icon.png"
   },
   "options_ui": {
-    "page": "options.html",
+    "page": "src/options.html",
     "open_in_tab": true
   },
   "content_scripts": [
@@ -33,8 +33,8 @@
         "<all_urls>"
       ],
       "js": [
-        "tracker-core.js",
-        "content.js"
+        "src/tracker-core.js",
+        "src/content.js"
       ],
       "run_at": "document_end",
       "all_frames": true

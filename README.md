@@ -90,7 +90,7 @@ v4.8 已通过48项回归测试和14项本地Chromium检查。分P检查使用�
 - **故障诊断**：底部“反馈诊断”复制版本、站点域名、识别结果和保存状态。
 - **紧凑布局**：排序与备份共用工具栏，选集使用双列按钮，诊断文本默认收起。
 
-[完整更新记录](releases/v4.7.md) · [下载 v4.7 ZIP](Video-skipping-and-anime-TV-series-tracking-assistant-v4.7.zip)
+[完整更新记录](releases/v4.7.md) · [下载 v4.7 ZIP](dist/Video-skipping-and-anime-TV-series-tracking-assistant-v4.7.zip)
 
 ## 安装与更新
 
@@ -112,7 +112,7 @@ v4.8 已通过48项回归测试和14项本地Chromium检查。分P检查使用�
 
 已经使用本仓库根目录加载的用户，不需要重复解压 ZIP 或创建版本文件夹。保持目录路径不变，不要卸载后重装。
 
-如果从商店版本或其他目录切换，先在旧扩展中导出收藏备份，再在新扩展导入并核对设置。不同安装来源可能对应不同扩展身份，数据不会自动搬迁。详见[本地加载说明](本地加载说明.md)。
+如果从商店版本或其他目录切换，先在旧扩展中导出收藏备份，再在新扩展导入并核对设置。不同安装来源可能对应不同扩展身份，数据不会自动搬迁。详见[本地加载说明](docs/本地加载说明.md)。
 
 ## 快速开始
 
@@ -199,16 +199,18 @@ v4.8 已通过48项回归测试和14项本地Chromium检查。分P检查使用�
 
 ## 开发与验证
 
-主要文件：
+仓库根目录的 `manifest.json` 是浏览器加载入口。
 
 | 文件 | 职责 |
 | --- | --- |
-| `content.js` | 视频识别、跳过、续看、合集目录读取与选集 |
-| `background.js` | 串行合并收藏写入和保存诊断状态 |
-| `browser-sync.js` | 选定收藏数据的跨设备合并 |
-| `tracker-core.js` | 收藏身份、逐集数据、备份校验与共用设置规则 |
-| `popup.html` / `popup.js` | 扩展弹窗 |
-| `options.html` / `options.js` | 高级设置 |
+| `src/content.js` | 视频识别、跳过、续看、合集目录读取与选集 |
+| `src/background.js` | 串行合并收藏写入和保存诊断状态 |
+| `src/browser-sync.js` | 选定收藏数据的跨设备合并 |
+| `src/tracker-core.js` | 收藏身份、逐集数据、备份校验与共用设置规则 |
+| `src/popup.html` / `src/popup.js` | 扩展弹窗 |
+| `src/options.html` / `src/options.js` | 高级设置 |
+| `docs/` | 本地加载、商店介绍和审核说明 |
+| `scripts/`、`dist/` | 打包脚本与分发用 ZIP |
 
 运行回归测试：
 
@@ -229,7 +231,7 @@ v4.7 已通过 41 项回归测试和 13 项本地 Chromium 检查。已核对所
 需要商店提交或分发时打包：
 
 ```sh
-python pack_extension.py
+python scripts/pack_extension.py
 ```
 
-也可运行 `./pack_extension.ps1`。脚本按 `manifest.json` 的版本生成 ZIP。日常本地开发直接修改固定目录并在浏览器重新加载即可。
+也可运行 `./scripts/pack_extension.ps1`。脚本按 `manifest.json` 的版本把 ZIP 写入 `dist/`。日常本地开发直接修改固定目录并在浏览器重新加载即可。

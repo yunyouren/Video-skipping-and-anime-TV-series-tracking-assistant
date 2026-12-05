@@ -9,21 +9,21 @@ import zipfile
 
 
 def pack_extension():
-    base = Path(__file__).resolve().parent
+    base = Path(__file__).resolve().parents[1]
     manifest = json.loads((base / 'manifest.json').read_text(encoding='utf-8-sig'))
     version = manifest['version']
     if not re.fullmatch(r'\d+(?:\.\d+){0,3}', version):
         raise ValueError('Invalid extension version')
     items = [
-        'manifest.json', 'background.js', 'tracker-core.js', 'browser-sync.js', 'content.js',
-        'popup.html', 'popup.js', 'options.html', 'options.js', 'icon.png',
-        'README.md', 'PRIVACY.md', '_locales', 'releases',
+        'manifest.json', 'src', 'README.md', 'PRIVACY.md', '_locales', 'releases',
     ]
     missing = [name for name in items if not (base / name).exists()]
     if missing:
         raise FileNotFoundError('Missing extension files: ' + ', '.join(missing))
-    destination = base / f'Video-skipping-and-anime-TV-series-tracking-assistant-v{version}.zip'
-    descriptor, temporary_name = tempfile.mkstemp(prefix='skipper-package-', suffix='.zip', dir=base)
+    output = base / 'dist'
+    output.mkdir(exist_ok=True)
+    destination = output / f'Video-skipping-and-anime-TV-series-tracking-assistant-v{version}.zip'
+    descriptor, temporary_name = tempfile.mkstemp(prefix='skipper-package-', suffix='.zip', dir=output)
     os.close(descriptor)
     temporary = Path(temporary_name)
     try:

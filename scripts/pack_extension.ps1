@@ -1,21 +1,15 @@
 # Run relative to the script, including when launched from another folder.
 $ErrorActionPreference = 'Stop'
-Set-Location -LiteralPath $PSScriptRoot
+$root = Split-Path -Parent $PSScriptRoot
+Set-Location -LiteralPath $root
 $manifest = Get-Content -Raw -LiteralPath 'manifest.json' | ConvertFrom-Json
-$zipFile = Join-Path $PSScriptRoot "Video-skipping-and-anime-TV-series-tracking-assistant-v$($manifest.version).zip"
+$output = Join-Path $root 'dist'
+$zipFile = Join-Path $output "Video-skipping-and-anime-TV-series-tracking-assistant-v$($manifest.version).zip"
 
 # Files to include
 $filesToZip = @(
     "manifest.json",
-    "background.js",
-    "tracker-core.js",
-    "browser-sync.js",
-    "content.js",
-    "popup.html",
-    "popup.js",
-    "options.html",
-    "options.js",
-    "icon.png",
+    "src",
     "README.md",
     "PRIVACY.md",
     "_locales",
@@ -29,6 +23,8 @@ foreach ($file in $filesToZip) {
         exit 1
     }
 }
+
+New-Item -ItemType Directory -Path $output -Force | Out-Null
 
 # Remove old zip if exists
 if (Test-Path $zipFile) {

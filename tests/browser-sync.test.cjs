@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { env, favorite, makeBus } = require('./browser-stubs.cjs');
+const { env, favorite, makeBus, manifest } = require('./browser-stubs.cjs');
 
 function sharedStorage() {
     return {
@@ -19,7 +19,7 @@ async function device(syncStorage, initial = {}) {
     bus.syncStorage = syncStorage;
     const view = env({ html: 'options.html', bus });
     await view.boot('options.js');
-    async function request(message, url = 'chrome-extension://test-extension/options.html#settings') {
+    async function request(message, url = `chrome-extension://test-extension/${manifest.options_ui.page}#settings`) {
         let response;
         bus.background.advanceTime(3001);
         bus.background.dispatch(message, { url }, value => { response = value; });

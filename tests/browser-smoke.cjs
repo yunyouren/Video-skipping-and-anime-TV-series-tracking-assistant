@@ -8,6 +8,7 @@ const path = require('node:path');
 const assert = require('node:assert/strict');
 const root = path.resolve(__dirname, '..');
 const extensionRoot = process.env.SKIPPER_EXTENSION_PATH || root;
+const manifest = JSON.parse(fs.readFileSync(path.join(extensionRoot, 'manifest.json'), 'utf8'));
 const artifactDir = process.env.SMOKE_OUTPUT || fs.mkdtempSync(path.join(os.tmpdir(), 'skipper-browser-'));
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'skipper-profile-'));
 const wav = Buffer.alloc(44 + 8000 * 60 * 2);
@@ -53,6 +54,8 @@ async function until(read, predicate, description, timeout = 8000) {
         context.on('page', page => page.on('pageerror', error => errors.push(error.message)));
         const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
         const id = worker.url().split('/')[2];
+        const popupUrl = `chrome-extension://${id}/${manifest.action.default_popup}`;
+        const optionsUrl = `chrome-extension://${id}/${manifest.options_ui.page}`;
         const get = () => worker.evaluate(() => chrome.storage.local.get(null));
         const set = data => worker.evaluate(data => chrome.storage.local.set(data), data);
         const item = { series: '测试番剧', episode: '第1集', site: 'Web', folder: '默认收藏', url: `${base}/watch`, time: 10, duration: 60, timestamp: 1,
@@ -78,7 +81,7 @@ async function until(read, predicate, description, timeout = 8000) {
         });
         pass('Real media resume and initial notice');
 
-        const popup = await context.newPage(); await popup.goto(`chrome-extension://${id}/popup.html`);
+        const popup = await context.newPage(); await popup.goto(popupUrl);
         popup.on('dialog', dialog => dialog.accept());
         await page.bringToFront(); await popup.reload();
         await until(() => popup.locator('#introTime').inputValue(), v => v === '3', 'popup should read active favorite');
@@ -98,7 +101,7 @@ async function until(read, predicate, description, timeout = 8000) {
         await page.evaluate(() => document.querySelector('video').pause());
         pass('Disabled intro stays disabled; enabling skips real media');
 
-        const options = await context.newPage(); await options.goto(`chrome-extension://${id}/options.html#favorites`);
+        const options = await context.newPage(); await options.goto(`${optionsUrl}#favorites`);
         options.on('dialog', dialog => dialog.accept(dialog.type() === 'prompt' ? '改名后的测试番剧' : undefined));
         await options.locator('.btn-edit-fav').first().click();
         await until(get, data => !!data.favorites['改名后的测试番剧'], 'rename');
@@ -137,7 +140,7 @@ async function until(read, predicate, description, timeout = 8000) {
         assert.ok(await frame.evaluate(() => document.querySelector('video').currentTime >= 59));
         pass('Iframe next button relay takes precedence over restart');
 
-        await options.goto(`chrome-extension://${id}/options.html#settings`); await options.locator('#chkOnlySaveMaxEpisode').check();
+        await options.goto(`${optionsUrl}#settings`); await options.locator('#chkOnlySaveMaxEpisode').check();
         await until(get, data => data.onlySaveMaxEpisode === true, 'advanced autosave');
         pass('Advanced settings save immediately');
         await set({ favorites: { '测试番剧': { ...item, id: 'experience-test', episodeProgress: {
@@ -191,7 +194,7 @@ async function until(read, predicate, description, timeout = 8000) {
         pass('Whole series completion hides, reveals and restores without deleting data');
         const managerState = await get(); managerState.favorites['测试番剧'].collectionId = 'test-collection';
         await set({ favorites: managerState.favorites });
-        await options.goto(`chrome-extension://${id}/options.html#favorites`);
+        await options.goto(`${optionsUrl}#favorites`);
         await options.locator('.btn-details-fav').click();
         await options.locator('.favorite-editor > .settings-form .setting-introTime').fill('17');
         await options.locator('.favorite-editor > .settings-form .btn-save-settings').click();
@@ -217,7 +220,7 @@ async function until(read, predicate, description, timeout = 8000) {
         await options.locator('.favorite-card').waitFor();
         await options.locator('.btn-details-fav').click();
         pass('Options manager moves folders and restores completed favorites');
-        await options.goto(`chrome-extension://${id}/options.html#settings`);
+        await options.goto(`${optionsUrl}#settings`);
         assert.equal(await options.locator('#browserSyncEnabled').isChecked(), false);
         await options.locator('#browserSyncEnabled').check();
         await until(get, data => data.browserSyncEnabled && data.browserSyncStatus?.checkedAt, 'browser sync checked');
@@ -261,7 +264,7 @@ async function until(read, predicate, description, timeout = 8000) {
                 return send(...args);
             };
         });
-        await recoveryPopup.goto(`chrome-extension://${id}/popup.html`);
+        await recoveryPopup.goto(popupUrl);
         await page.bringToFront(); await recoveryPopup.reload();
         await recoveryPopup.locator('#pageRefreshNotice').waitFor({ state: 'visible' });
         const refreshed = page.waitForEvent('domcontentloaded');
@@ -270,7 +273,7 @@ async function until(read, predicate, description, timeout = 8000) {
             const tab = (await chrome.tabs.query({})).find(t => t.url === url);
             return tab ? chrome.tabs.sendMessage(tab.id, { action: 'getNiceTitle' }, { frameId: 0 }).catch(() => null) : null;
         }, `${base}/watch`), info => info?.contextActive === true, 'fresh page script handshake');
-        assert.equal(recovered.scriptVersion, JSON.parse(fs.readFileSync(path.join(extensionRoot, 'manifest.json'), 'utf8')).version);
+        assert.equal(recovered.scriptVersion, manifest.version);
         await recoveryPopup.close();
         pass('Stale-version warning button refreshes video page and current handshake succeeds');
         await page.bringToFront();

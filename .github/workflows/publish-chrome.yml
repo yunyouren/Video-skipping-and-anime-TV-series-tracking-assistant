@@ -32,7 +32,7 @@ jobs:
         if: inputs.submit
         run: |
           node --test tests/*.test.cjs
-          python3 pack_extension.py
+          python3 scripts/pack_extension.py
       - name: Check Chrome Web Store status or submit for review
         env:
           CHROME_VERSION: ${{ inputs.version }}

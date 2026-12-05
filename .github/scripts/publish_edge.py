@@ -28,7 +28,7 @@ def main():
     if not re.fullmatch(r'\d+(?:\.\d+){0,3}', version) or version != expected:
         raise ValueError(f'Requested version must match manifest version {version}.')
 
-    package = ROOT / f'Video-skipping-and-anime-TV-series-tracking-assistant-v{version}.zip'
+    package = ROOT / 'dist' / f'Video-skipping-and-anime-TV-series-tracking-assistant-v{version}.zip'
     with ZipFile(package) as archive:
         if archive.testzip() or json.loads(archive.read('manifest.json'))['version'] != version:
             raise ValueError('Package integrity or manifest version check failed.')

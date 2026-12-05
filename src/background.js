@@ -78,7 +78,8 @@ chrome.storage.onChanged.addListener((changes, area) => {
 function isExtensionPage(sender) {
     if (!sender.url) return false;
     const page = sender.url.split('#')[0];
-    return page === chrome.runtime.getURL('options.html') || page === chrome.runtime.getURL('popup.html');
+    const { action, options_ui } = chrome.runtime.getManifest();
+    return page === chrome.runtime.getURL(options_ui.page) || page === chrome.runtime.getURL(action.default_popup);
 }
 
 chrome.runtime.onInstalled.addListener(details => {

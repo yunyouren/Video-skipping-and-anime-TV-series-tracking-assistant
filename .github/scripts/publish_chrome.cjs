@@ -96,7 +96,7 @@ async function main() {
         throw new Error('The store already has an active submission. Check the dashboard before uploading.');
     }
 
-    const zip = await readFile(resolve(root, `Video-skipping-and-anime-TV-series-tracking-assistant-v${version}.zip`));
+    const zip = await readFile(resolve(root, 'dist', `Video-skipping-and-anime-TV-series-tracking-assistant-v${version}.zip`));
     const upload = await request('Chrome package upload', `${api}/upload/v2/${item}:upload`, {
         method: 'POST', headers: { ...headers, 'Content-Type': 'application/zip' }, body: zip,
     });

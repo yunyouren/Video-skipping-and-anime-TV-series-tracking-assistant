@@ -27,7 +27,7 @@ jobs:
       - name: Run regression tests and build package
         run: |
           node --test tests/*.test.cjs
-          python3 pack_extension.py
+          python3 scripts/pack_extension.py
       - name: Upload package and submit for certification
         env:
           EDGE_VERSION: ${{ inputs.version }}

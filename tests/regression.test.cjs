@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
-const { env, player, favorite, video, Element, makeBus, source, root } = require('./browser-stubs.cjs');
+const { env, player, favorite, video, Element, makeBus, source, root, manifest } = require('./browser-stubs.cjs');
 
 test('opening a favorite moves it first without changing resume progress', async () => {
     const e = env({ html: 'popup.html', initial: { favorites: {
@@ -26,8 +26,7 @@ test('opening a favorite moves it first without changing resume progress', async
 
 test('all production scripts parse and manifest assets exist', () => {
     for (const f of ['tracker-core.js', 'background.js', 'content.js', 'popup.js', 'options.js']) new vm.Script(source(f), { filename: f });
-    const m = JSON.parse(source('manifest.json'));
-    for (const f of [m.background.service_worker, m.action.default_popup, m.options_ui.page, ...m.content_scripts[0].js, ...Object.values(m.icons)]) assert.ok(fs.existsSync(path.join(root, f)), f);
+    for (const f of [manifest.background.service_worker, manifest.action.default_popup, manifest.action.default_icon, manifest.options_ui.page, ...manifest.content_scripts[0].js, ...Object.values(manifest.icons)]) assert.ok(fs.existsSync(path.join(root, f)), f);
     for (const html of ['popup.html', 'options.html']) assert.ok(source(html).indexOf('tracker-core.js') < source(html).indexOf(html.replace('.html', '.js')));
 });
 test('uncollected videos and individually disabled favorites do not skip', async () => {

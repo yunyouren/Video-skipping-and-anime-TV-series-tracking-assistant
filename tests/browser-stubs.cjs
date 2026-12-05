@@ -3,7 +3,8 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { webcrypto } = require('node:crypto');
 const root = path.resolve(__dirname, '..');
-const source = name => fs.readFileSync(path.join(root, name), 'utf8');
+const manifest = JSON.parse(fs.readFileSync(path.join(root, 'manifest.json'), 'utf8'));
+const source = name => fs.readFileSync(path.join(root, 'src', name), 'utf8');
 const copy = x => x === undefined ? undefined : structuredClone(x);
 class Element {
     constructor(tag = 'div', registry = []) {
@@ -72,11 +73,11 @@ function env({ initial = {}, bus = makeBus(initial), title = '示例番剧 第1�
         runtime: {
             id: 'test-extension',
             getURL(file) { return `chrome-extension://test-extension/${file}`; },
-            getManifest() { return JSON.parse(source('manifest.json')); },
+            getManifest() { return copy(manifest); },
             onMessage: { addListener(f) { listeners.push(f); } }, onInstalled: { addListener(f) { installs.push(f); } },
             sendMessage(message, cb) {
                 messages.push(copy(message));
-                bus.jobs.push(() => bus.background.dispatch(message, { url: html ? chrome.runtime.getURL(html) : window.location.href, frameId: iframe ? 1 : 0, tab: { id: 1, title: iframe ? '示例番剧 第1集' : document.title, url: iframe ? 'https://example.test/play/1' : window.location.href } }, cb || (() => {})));
+                bus.jobs.push(() => bus.background.dispatch(message, { url: html ? chrome.runtime.getURL(`src/${html}`) : window.location.href, frameId: iframe ? 1 : 0, tab: { id: 1, title: iframe ? '示例番剧 第1集' : document.title, url: iframe ? 'https://example.test/play/1' : window.location.href } }, cb || (() => {})));
             }, openOptionsPage() {}
         },
         tabs: {
@@ -85,7 +86,7 @@ function env({ initial = {}, bus = makeBus(initial), title = '示例番剧 第1�
                 if (typeof options === 'function') cb = options;
                 bus.jobs.push(() => {
                     if (bus.top && message.action !== 'getRequestVideoInfo') { bus.top.dispatch(message, {}, cb); return; }
-                    cb?.(message.action === 'getNiceTitle' ? { series: '示例番剧', sourceSeries: '示例番剧', episode: '第1集', site: 'Web', url, scriptVersion: JSON.parse(source('manifest.json')).version, contextActive: true }
+                    cb?.(message.action === 'getNiceTitle' ? { series: '示例番剧', sourceSeries: '示例番剧', episode: '第1集', site: 'Web', url, scriptVersion: manifest.version, contextActive: true }
                         : message.action === 'clickNext' ? { clicked: !!bus.topClicked }
                         : { series: '示例番剧', episode: '第1集', site: 'Web', url: url + '?t=600', time: 600, duration: 1200, timestamp: now });
                 });
@@ -134,4 +135,4 @@ async function player({ fav = favorite(), initial = {}, time = 1, duration = 120
     const e = env({ initial: { favorites: fav ? { [fav.series]: fav } : {}, ...initial }, videos: [v], ...rest });
     await e.boot('content.js'); return { e, v };
 }
-module.exports = { env, player, favorite, video, Element, makeBus, source, root };
+module.exports = { env, player, favorite, video, Element, makeBus, source, root, manifest };
