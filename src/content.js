@@ -74,8 +74,10 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     if (request.action === 'getNiceTitle') {
         const info = getCachedVideoInfo();
         const found = SkipperCore.findFavorite(config.favorites, info.seriesName, null, info);
+        const catalog = request.includeCatalog && info.entries
+            ? info.entries.slice(0, 2000).map(({ title, number, url }) => ({ title, number, url })) : undefined;
         sendResponse({ series: found ? found[0] : info.seriesName, sourceSeries: info.seriesName,
-            episode: info.episodeName, url: window.location.href, site: info.siteName,
+            episode: info.episodeName, url: info.url || window.location.href, site: info.siteName, catalog,
             collectionId: info.collectionId, collectionUrl: info.collectionUrl, pending: info.pending === true,
             scriptVersion: SkipperCore.scriptVersion, contextActive: SkipperCore.contextValid() });
         return false;
@@ -169,9 +171,18 @@ function tryClickNext() {
     if (collection) {
         const current = SkipperCore.episodeNumber(collection.episodeName);
         if (current === null) return false;
-        const candidates = getBiliCollectionEntries(collection).filter(entry => entry.number === current + 1);
+        const entries = getBiliCollectionEntries(collection);
+        if (collection.numberedLessons) {
+            const next = entries.find(entry => entry.number > current && entry.number <= Math.floor(current) + 1);
+            if (!next) return false;
+            window.location.href = next.url;
+            return true;
+        }
+        const candidates = entries.filter(entry => entry.number === current + 1);
         if (candidates.length !== 1) return false;
-        candidates[0].node.click();
+        const [next] = candidates;
+        if (next.url) window.location.href = next.url;
+        else next.node.click();
         return true;
     }
     const selectors = [
@@ -402,8 +413,23 @@ function parseBiliPeriod(title) {
     const match = title.match(/^(.*?)\s*(第\s*(\d+)\s*[集话期])/);
     return match?.[2].endsWith('期') ? { series: match[1].trim(), episode: match[2], number: Number(match[3]) } : null;
 }
+function parseBiliLesson(title) {
+    const match = title.match(/^【([^】]+)】\s*_?\s*(\d+(?:\.\d+)?)(?=[_\s\p{L}]|$)/u);
+    if (!match) return null;
+    const series = match[1].trim();
+    const number = Number(match[2]);
+    if (!series || !Number.isFinite(number)) return null;
+    const episode = `第${number}课`;
+    const topic = title.slice(match[0].length).replace(/^[_\s]+/, '');
+    return { series, number, episode, title: topic ? `${episode} ${topic}` : episode };
+}
+function getBiliCollectionVideoId(node) {
+    const bv = node.closest('.video-pod__item')?.getAttribute('data-key');
+    return /^BV[a-zA-Z0-9]+$/.test(bv || '') ? bv : null;
+}
 function getBiliCollection() {
-    if (!/(^|\.)bilibili\.com$/.test(new URL(window.location.href).hostname)) return null;
+    const pageUrl = new URL(window.location.href);
+    if (!/(^|\.)bilibili\.com$/.test(pageUrl.hostname)) return null;
     const link = document.querySelector('.video-pod__header a[href*="collectiondetail?"]');
     if (!link) return null;
     const url = new URL(link.getAttribute('href'), window.location.href);
@@ -415,15 +441,39 @@ function getBiliCollection() {
     const title = (h1.getAttribute('title') || h1.textContent || '').trim();
     const collectionId = `bilibili:collection:${sid}`;
     const collectionUrl = `${url.origin}${url.pathname}?sid=${sid}`;
+    const seriesKey = name => name.normalize('NFKC').replace(/\s+/g, '').toLowerCase();
     const period = parseBiliPeriod(title);
+    const episode = title.match(/第\s*\d+\s*[集话]/)?.[0];
+    const lesson = period || episode ? null : parseBiliLesson(title);
+    if (lesson) {
+        const bv = pageUrl.pathname.match(/^\/video\/(BV[a-zA-Z0-9]+)(?:\/|$)/)?.[1];
+        const key = seriesKey(lesson.series);
+        const entries = [];
+        let currentUrl;
+        for (const node of root.querySelectorAll('.simple-base-item .title')) {
+            const rowTitle = (node.getAttribute('title') || node.textContent || '').trim();
+            const row = parseBiliLesson(rowTitle);
+            const rowBv = getBiliCollectionVideoId(node);
+            if (!row || seriesKey(row.series) !== key || !rowBv) continue;
+            const url = `https://www.bilibili.com/video/${rowBv}/`;
+            entries.push({ node, title: row.title, number: row.number, url });
+            if (rowBv === bv && rowTitle === title) currentUrl = url;
+        }
+        if (!currentUrl || entries.length < 2 || new Set(entries.map(entry => entry.number)).size !== entries.length
+            || new Set(entries.map(entry => entry.url)).size !== entries.length) return null;
+        entries.sort((a, b) => a.number - b.number);
+        return { entries, numberedLessons: true, seriesName: lesson.series, episodeName: lesson.episode,
+            collectionId: `${collectionId}:course:${key}`, collectionUrl, url: currentUrl };
+    }
     if (period?.series) {
-        const seriesKey = name => name.normalize('NFKC').replace(/\s+/g, '').toLowerCase();
         const key = seriesKey(period.series);
         const entries = [];
         for (const node of root.querySelectorAll('.simple-base-item .title')) {
             const title = (node.getAttribute('title') || node.textContent || '').trim();
             const entry = parseBiliPeriod(title);
-            if (entry && seriesKey(entry.series) === key) entries.push({ node, title, number: entry.number });
+            if (!entry || seriesKey(entry.series) !== key) continue;
+            const bv = getBiliCollectionVideoId(node);
+            entries.push({ node, title, number: entry.number, ...(bv ? { url: `https://www.bilibili.com/video/${bv}/` } : {}) });
         }
         // A mixed playlist only identifies a series when its titles agree and each issue is unique.
         if (entries.length < 2 || new Set(entries.map(entry => entry.number)).size !== entries.length
@@ -431,7 +481,6 @@ function getBiliCollection() {
         return { entries, seriesName: period.series, episodeName: period.episode,
             collectionId: `${collectionId}:series:${key}`, collectionUrl, url: window.location.href };
     }
-    const episode = title.match(/第\s*\d+\s*[集话]/)?.[0];
     // A category collection (e.g. 美漫) is not a series identity.
     if (!episode) return null;
     return { root, seriesName: (link.textContent || '').trim(), episodeName: episode, collectionId, collectionUrl, url: window.location.href };
@@ -443,10 +492,10 @@ function getBiliCollectionEntries(collection) {
     }).filter(entry => entry.number !== null);
 }
 function syncCatalog(info, found) {
-    if (!found || !info.collectionId) return;
+    if (!info.collectionId || found?.[1].collectionId !== info.collectionId) return;
     const parts = getBiliParts();
     if (parts && !parts.ready) return;
-    const collection = parts ? null : getBiliCollection();
+    const collection = parts ? null : info.entries ? info : getBiliCollection();
     const entries = parts?.entries ?? (collection ? getBiliCollectionEntries(collection) : []);
     const episodes = entries.map(({ node, ...entry }) => entry);
     const signature = `${found[1].id}:${JSON.stringify(episodes)}`;
@@ -496,7 +545,7 @@ const SITE_STRATEGIES = [
             const parts = getBiliParts();
             if (parts) { const { entries, ready, ...info } = parts; return { ...info, pending: !ready }; }
             const collection = getBiliCollection();
-            if (collection) { const { root, entries, ...info } = collection; return info; }
+            if (collection) { const { root, ...info } = collection; return info; }
             // 1. 锁定"系列名称" (Series):
             // B站视频的总标题通常在 .video-title (新版) 或 H1 中，这个标题在切P时不会变
             const h1 = document.querySelector('.video-title') || document.querySelector('#viewbox_report h1') || document.querySelector('h1');
@@ -603,7 +652,7 @@ function refreshTopInfo(callback) {
             cachedTopUrl = response.url;
             cachedTopInfo = response.info ? { seriesName: response.info.sourceSeries || response.info.series,
                 episodeName: response.info.episode, siteName: response.info.site,
-                collectionId: response.info.collectionId, collectionUrl: response.info.collectionUrl, url: response.url } : null;
+                collectionId: response.info.collectionId, collectionUrl: response.info.collectionUrl, url: response.info.url || response.url } : null;
             isTopInfoReady = true;
         }
         const callbacks = topInfoCallbacks;
@@ -673,7 +722,7 @@ function getPlaybackContext(video) {
     const found = SkipperCore.findFavorite(config.favorites, info.seriesName, null, info);
     syncCatalog(info, found);
     const item = found?.[1];
-    const url = cachedTopUrl || window.location.href;
+    const url = info.url || cachedTopUrl || window.location.href;
     const settings = SkipperCore.settings(config, config.whitelistMode ? item : null, url);
     let state = playbackStates.get(video);
     if (!state) { state = freshState(); playbackStates.set(video, state); }

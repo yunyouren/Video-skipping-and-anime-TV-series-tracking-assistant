@@ -1,9 +1,13 @@
 # 视频跳略与追番追剧助手
 
-[![Version](https://img.shields.io/badge/version-4.11.3-00aeec)](manifest.json)
+[![Version](https://img.shields.io/badge/version-4.11.4-00aeec)](manifest.json)
 ![Manifest V3](https://img.shields.io/badge/Manifest-V3-blue)
 
 适用于 Chrome / Edge 的视频辅助扩展：设置片头片尾跳过、记录每集播放进度、管理追番收藏，并在下次打开时续看。数据保存在当前浏览器，支持按需开启浏览器账号同步。
+
+## v4.11.4 更新
+
+B 站合集内用 `5_标题` 等格式编号的课程可按课程名收藏，并显示实际课次。选集支持第 7.5 课这类小数编号。带「第 N 期」的课程在目录提供 BV 号时可以直接打开所选视频，播放器暂停时也能跳转。
 
 ## v4.11.3 更新
 

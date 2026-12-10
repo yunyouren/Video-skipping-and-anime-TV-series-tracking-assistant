@@ -373,7 +373,7 @@ document.getElementById('whitelistMode').addEventListener('change', (e) => {
 document.getElementById('addFavBtn').addEventListener('click', () => {
     chrome.tabs.query({active: true, currentWindow: true}, (tabs) => {
         if (tabs.length === 0) return;
-        chrome.tabs.sendMessage(tabs[0].id, { action: "getNiceTitle" }, { frameId: 0 }, (titleResponse) => {
+        chrome.tabs.sendMessage(tabs[0].id, { action: "getNiceTitle", includeCatalog: true }, { frameId: 0 }, (titleResponse) => {
             if (chrome.runtime.lastError) { showFloatingToast("请刷新视频页面后重试"); return; }
             if (titleResponse?.pending) { showFloatingToast('分P列表正在加载，请稍后再收藏'); return; }
             chrome.tabs.sendMessage(tabs[0].id, { action: "getRequestVideoInfo" }, (videoResponse) => {
@@ -391,6 +391,7 @@ document.getElementById('addFavBtn').addEventListener('click', () => {
                         finalData.collectionId = titleResponse.collectionId;
                         finalData.collectionUrl = titleResponse.collectionUrl;
                         finalData.episode = titleResponse.episode;
+                        if (titleResponse.catalog) finalData.catalog = titleResponse.catalog;
                     }
                     if (titleResponse.site) finalData.site = titleResponse.site;
                 }

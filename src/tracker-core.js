@@ -22,16 +22,29 @@
     function biliVideoId(value) {
         try { const u = new URL(value); return /(^|\.)bilibili\.com$/.test(u.hostname) ? /\/video\/(BV[a-zA-Z0-9]+)/.exec(u.pathname)?.[1] || null : null; } catch { return null; }
     }
+    const courseLessonLabel = /^第\s*(\d+(?:\.\d+)?)\s*课(?=\s|$)/;
+    function isBiliCourseCollection(id) {
+        return /^bilibili:collection:\d+:course:/.test(id || '');
+    }
     function episodeNumber(value) {
-        const m = String(value || '').match(/^\s*第\s*(\d+)\s*期\s*$|第\s*(\d+)\s*[集话]|(?:Ep\.?|Vol\.?|P)\s*(\d+)|^\s*(\d+)(?:\s|$|[~～-])/i);
+        const text = String(value || '');
+        const lesson = text.match(courseLessonLabel);
+        if (lesson) return Number(lesson[1]);
+        const m = text.match(/^\s*第\s*(\d+)\s*期\s*$|第\s*(\d+)\s*[集话]|(?:Ep\.?|Vol\.?|P)\s*(\d+)|^\s*(\d+)(?:\s|$|[~～-])/i);
         return m ? Number(m[1] || m[2] || m[3] || m[4]) : null;
     }
     function episodeLabel(entry) {
         if ((entry.part && !/^\d+$/.test(entry.title)) || entry.number === null) return entry.title;
+        const lesson = entry.title.match(courseLessonLabel);
+        if (lesson) return lesson[0];
         const marker = entry.title.match(/第\s*\d+\s*[集话期]/)?.[0];
         return marker?.endsWith('期') ? marker : `第${entry.number}集`;
     }
     function sameEpisode(item, info, url) {
+        if (isBiliCourseCollection(info.collectionId)) {
+            const bv = biliVideoId(url);
+            return !!bv && biliVideoId(item.url) === bv;
+        }
         if (!canonicalUrl(item.url) || canonicalUrl(item.url) !== canonicalUrl(url)) return false;
         const a = episodeNumber(item.episode), b = episodeNumber(info.episodeName);
         return a !== null && b !== null ? a === b : item.episode === info.episodeName;
@@ -39,11 +52,20 @@
     function findFavorite(favorites, name, id, info) {
         const entries = Object.entries(favorites || {});
         if (id) return entries.find(([, item]) => object(item) && item.id === id) || null;
-        if (info?.collectionId) return entries.find(([, item]) => item?.collectionId === info.collectionId)
-            || entries.find(([, item]) => !item?.collectionId && (canonicalUrl(item?.url) === canonicalUrl(info.url)
-                || info.collectionId.startsWith('bilibili:video:') && biliVideoId(item?.url) && biliVideoId(item.url) === biliVideoId(info.url))) || null;
+        if (info?.collectionId) {
+            const useBv = info.collectionId.startsWith('bilibili:video:') || isBiliCourseCollection(info.collectionId);
+            const bv = useBv ? biliVideoId(info.url) : null;
+            return entries.find(([, item]) => item?.collectionId === info.collectionId)
+                || entries.find(([, item]) => !item?.collectionId && (canonicalUrl(item?.url) === canonicalUrl(info.url)
+                    || bv && biliVideoId(item?.url) === bv)) || null;
+        }
         if (own(favorites || {}, name) && object(favorites[name])) return [name, favorites[name]];
         return entries.find(([, item]) => object(item) && Array.isArray(item.aliases) && item.aliases.includes(name)) || null;
+    }
+    function validCatalogEntry(entry) {
+        return object(entry) && typeof entry.title === 'string' && Number.isFinite(entry.number) && entry.number >= 0
+            && (entry.url === undefined ? Number.isInteger(entry.number) : validUrl(entry.url))
+            && (entry.part === undefined || Number.isInteger(entry.part) && entry.part > 0);
     }
     function validateFavorite(item, key) {
         if (!safeKey(key) || !object(item) || !safeKey(item.series) || !validUrl(item.url)) throw new Error('备份中包含无效的收藏名称或网址');
@@ -57,7 +79,7 @@
         if (item.seriesCompleted !== undefined && typeof item.seriesCompleted !== 'boolean') throw new Error('全集已看标记无效');
         if (item.watchMarks !== undefined && (!object(item.watchMarks) || !Object.entries(item.watchMarks).every(([key, value]) => (validUrl(key) || /^episode:\d+$/.test(key)) && typeof value === 'boolean'))) throw new Error('已看标记无效');
         if (item.pinnedAt !== undefined && (!Number.isFinite(item.pinnedAt) || item.pinnedAt < 0)) throw new Error('置顶时间无效');
-        if (item.catalog !== undefined && (!Array.isArray(item.catalog) || item.catalog.length > 2000 || !item.catalog.every(e => object(e) && typeof e.title === 'string' && Number.isInteger(e.number) && e.number >= 0 && (e.url === undefined || validUrl(e.url)) && (e.part === undefined || Number.isInteger(e.part) && e.part > 0)))) throw new Error('选集目录无效');
+        if (item.catalog !== undefined && (!Array.isArray(item.catalog) || item.catalog.length > 2000 || !item.catalog.every(validCatalogEntry))) throw new Error('选集目录无效');
         if (item.episodeProgress !== undefined) {
             if (!object(item.episodeProgress)) throw new Error('单集进度无效');
             for (const [url, record] of Object.entries(item.episodeProgress)) {
@@ -130,6 +152,27 @@
                 state: watchState(item, entry.record, entry), openUrl: url, markUrl: entry.url || entry.record?.url };
         });
     }
+    function upgradeBiliLesson(item, { collectionId, collectionUrl, episode, url }) {
+        if (item.collectionId || !isBiliCourseCollection(collectionId)) return item;
+        const bv = biliVideoId(url);
+        if (!bv || biliVideoId(item.url) !== bv) return item;
+        const upgraded = { ...item, collectionId, collectionUrl, episode, url };
+        const urlKey = canonicalUrl(url);
+        // Older standalone entries could use a URL with referral parameters.
+        for (const field of ['episodeProgress', 'watchMarks', 'episodeSettings']) {
+            if (!item[field]) continue;
+            const entries = { ...item[field] };
+            for (const [key, value] of Object.entries(item[field])) {
+                if (key === urlKey || biliVideoId(key) !== bv) continue;
+                if (field === 'episodeProgress') {
+                    if (!entries[urlKey] || value.timestamp > entries[urlKey].timestamp) entries[urlKey] = { ...value, episode, url };
+                } else if (!own(entries, urlKey)) entries[urlKey] = value;
+                delete entries[key];
+            }
+            upgraded[field] = entries;
+        }
+        return upgraded;
+    }
     function applyMutation(state, op) {
         const favorites = { ...(state.favorites || {}) };
         let folders = [...(state.favFolders || defaultFolders)];
@@ -166,17 +209,21 @@
                 break;
             case 'catalog':
                 if (item && item.collectionId === op.collectionId && Array.isArray(op.episodes)) {
-                    const catalog = op.episodes.filter(e => object(e) && typeof e.title === 'string' && Number.isInteger(e.number) && e.number >= 0)
-                        .slice(0, 2000).map(e => ({ number: e.number, title: e.title.slice(0, 500),
-                            ...(Number.isInteger(e.part) && e.part > 0 && validUrl(e.url) ? { part: e.part, url: e.url } : {}) }));
+                    const catalog = op.episodes.filter(validCatalogEntry).slice(0, 2000).map(({ number, title, url, part }) => ({
+                        number, title: title.slice(0, 500), ...(url ? { url } : {}), ...(url && part ? { part } : {}),
+                    }));
                     if (catalog.length) favorites[key] = { ...item, catalog };
                 }
                 break;
             case 'add': {
                 const incoming = validateFavorite(op.item, op.item?.series);
                 const existing = findFavorite(favorites, incoming.series, null, incoming);
-                if (existing) favorites[existing[0]] = { ...existing[1], folder: incoming.folder, ...(incoming.collectionId ? { collectionId: incoming.collectionId, collectionUrl: incoming.collectionUrl } : {}) };
-                else {
+                if (existing) {
+                    const previous = upgradeBiliLesson(existing[1], incoming);
+                    favorites[existing[0]] = { ...previous, folder: incoming.folder,
+                        ...(incoming.collectionId ? { collectionId: incoming.collectionId, collectionUrl: incoming.collectionUrl } : {}),
+                        ...(incoming.catalog?.length ? { catalog: incoming.catalog } : {}) };
+                } else {
                     if (favorites[incoming.series]) incoming.series += ` [${incoming.collectionId || Date.now()}]`;
                     incoming.id = root.crypto?.randomUUID?.() || `fav-${Date.now()}-${Math.random().toString(36).slice(2)}`;
                     favorites[incoming.series] = incoming;
@@ -198,16 +245,17 @@
                 break;
             case 'progress':
                 if (item && validUrl(op.url) && Number.isFinite(op.time) && Number.isFinite(op.duration) && op.time >= 0 && op.duration > 0) {
+                    const previous = upgradeBiliLesson(item, op);
                     const urlKey = canonicalUrl(op.url);
-                    const history = { ...item.episodeProgress };
-                    if (validUrl(item.url) && !history[canonicalUrl(item.url)]) history[canonicalUrl(item.url)] = { url: item.url, episode: item.episode || '', time: item.time || 0, duration: item.duration || 0, timestamp: item.timestamp || 0 };
+                    const history = { ...previous.episodeProgress };
+                    if (validUrl(previous.url) && !history[canonicalUrl(previous.url)]) history[canonicalUrl(previous.url)] = { url: previous.url, episode: previous.episode || '', time: previous.time || 0, duration: previous.duration || 0, timestamp: previous.timestamp || 0 };
                     const record = { url: op.url, episode: String(op.episode || ''), time: Math.floor(Math.min(op.time, op.duration)), duration: Math.floor(op.duration), timestamp: op.timestamp || Date.now() };
                     if (!history[urlKey] || history[urlKey].timestamp <= record.timestamp) history[urlKey] = record;
-                    favorites[key] = { ...item, episodeProgress: history };
-                    const oldEp = episodeNumber(item.episode), newEp = episodeNumber(op.episode);
+                    favorites[key] = { ...previous, episodeProgress: history };
+                    const oldEp = episodeNumber(previous.episode), newEp = episodeNumber(op.episode);
                     if (state.onlySaveMaxEpisode && oldEp !== null && newEp !== null && newEp < oldEp) break;
-                    if (op.timestamp && item.timestamp > op.timestamp) break;
-                    favorites[key] = { ...favorites[key], episode: String(op.episode || ''), site: String(op.site || item.site || 'Web'), url: op.url,
+                    if (op.timestamp && previous.timestamp > op.timestamp) break;
+                    favorites[key] = { ...favorites[key], episode: String(op.episode || ''), site: String(op.site || previous.site || 'Web'), url: op.url,
                         ...(op.collectionId ? { collectionId: op.collectionId, collectionUrl: op.collectionUrl } : {}),
                         time: Math.floor(Math.min(op.time, op.duration)), duration: Math.floor(op.duration), timestamp: op.timestamp || Date.now() };
                 }

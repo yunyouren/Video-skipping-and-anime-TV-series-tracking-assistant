@@ -16,14 +16,14 @@ async function collectionPlayer(initial = {}) {
     return { e, v, h1, next, info };
 }
 
-async function periodPlayer(title, labels, url = 'https://www.bilibili.com/video/BV1HWxq6kECj/') {
+async function periodPlayer(title, labels, url = 'https://www.bilibili.com/video/BV1HWxq6kECj/', initial = {}) {
     const h1 = new Element(); h1.title = title; h1.textContent = title;
     const link = new Element('a'); link.href = '//space.bilibili.com/43202722/channel/collectiondetail?sid=9155944';
     link.textContent = '磁集成LLC';
     const entries = labels.map(label => { const node = new Element(); node.title = label; return node; });
     const root = new Element(); root.querySelectorAll = () => entries; link.closest = () => root;
     const v = video(100);
-    const e = env({ title: `${title}_哔哩哔哩_bilibili`, videos: [v], url,
+    const e = env({ initial, title: `${title}_哔哩哔哩_bilibili`, videos: [v], url,
         selectors: { '.video-pod__header a[href*="collectiondetail?"]': link, h1, '.video-title': h1 } });
     await e.boot('content.js');
     let info; e.dispatch({ action: 'getNiceTitle' }, {}, result => info = result);
@@ -62,6 +62,95 @@ test('an isolated numbered video keeps its own title and explicit episode', asyn
     assert.equal(info.series, title);
     assert.equal(info.episode, '第04期');
     assert.equal(info.collectionId, undefined);
+});
+
+test('a numbered period exposes a direct Bilibili link before playback starts', async () => {
+    const first = 'AI时代的电源DSP课 第04期｜ePWM';
+    const second = 'AI时代的电源DSP课 第05期｜寄存器';
+    const { e, entries } = await periodPlayer(first, [first, second]);
+    const row = new Element(); row['data-key'] = 'BV1hJx167EvY';
+    entries[1].closest = () => row;
+    e.bus.top = e;
+    const popup = env({ html: 'popup.html', bus: e.bus }); await popup.boot('popup.js');
+    popup.el('addFavBtn').click(); await popup.flush();
+    const saved = e.bus.data.favorites['AI时代的电源DSP课'];
+    const next = e.context.SkipperCore.episodeEntries(saved).find(entry => entry.number === 5);
+    assert.equal(next?.openUrl, 'https://www.bilibili.com/video/BV1hJx167EvY/');
+});
+
+async function lessonPlayer(index, { initial = {}, rows = [
+    ['BV1Db411y7nf', '【动态系统的建模与分析】5_拉普拉斯变换'],
+    ['BV1Hb411a7kf', '【动态系统的建模与分析】6_传递函数'],
+    ['BV1fb411J76x', '【动态系统的建模与分析】7_单位阶跃响应'],
+    ['BV1is411c7u6', '【动态系统的建模与分析】_7.5换个角度分析单位阶跃响应'],
+    ['BV1Qb411W7i2', '【动态系统的建模与分析】8_频率响应'],
+    ['BVDifferent', '【其他课】9_示例'],
+] } = {}) {
+    const [bv, title] = rows[index];
+    const { e, v, entries } = await periodPlayer(
+        title, rows.map(([, title]) => title), `https://www.bilibili.com/video/${bv}/`, initial);
+    entries.forEach((node, i) => {
+        const row = new Element(); row['data-key'] = rows[i][0];
+        node.closest = () => row;
+    });
+    let detected;
+    e.dispatch({ action: 'getNiceTitle' }, {}, result => detected = result);
+    return { e, v, entries, info: detected };
+}
+
+test('Bilibili bracketed course titles save direct lesson links and decimal lesson numbers', async () => {
+    const { e, info } = await lessonPlayer(0);
+    assert.equal(info.series, '动态系统的建模与分析');
+    assert.equal(info.episode, '第5课');
+    e.bus.top = e;
+    const popup = env({ html: 'popup.html', bus: e.bus }); await popup.boot('popup.js');
+    popup.el('addFavBtn').click(); await popup.flush();
+    const saved = e.bus.data.favorites[info.series];
+    const core = e.context.SkipperCore;
+    const lessons = core.episodeEntries(saved);
+    assert.deepEqual(Array.from(lessons, entry => entry.label), ['第5课', '第6课', '第7课', '第7.5课', '第8课']);
+    assert.equal(lessons[1].openUrl, 'https://www.bilibili.com/video/BV1Hb411a7kf/');
+    assert.equal(lessons[3].openUrl, 'https://www.bilibili.com/video/BV1is411c7u6/');
+    assert.equal(core.parseBackup(core.makeBackup(e.bus.data.favorites, [])).favorites[info.series].catalog[3].number, 7.5);
+
+    const seventh = await lessonPlayer(2);
+    assert.equal(seventh.info.collectionId, info.collectionId);
+    let next;
+    seventh.e.dispatch({ action: 'clickNext' }, {}, result => next = result.clicked);
+    assert.equal(next, true);
+    assert.equal(seventh.e.window.location.href, 'https://www.bilibili.com/video/BV1is411c7u6/');
+});
+
+test('a previously saved standalone course lesson upgrades in place and restores its timestamp', async () => {
+    const savedName = '我的拉普拉斯收藏';
+    const referral = 'https://www.bilibili.com/video/BV1Db411y7nf?trackid=related';
+    const old = favorite({ id: 'legacy', series: savedName, episode: 'P1 【动态系统的建模与分析】5', time: 45,
+        url: 'https://www.bilibili.com/video/BV1Db411y7nf/?spm_id_from=111&trackid=related&t=45', introTime: 17,
+        episodeProgress: { [referral]: { url: referral, episode: 'P1 【动态系统的建模与分析】5', time: 45, duration: 1200, timestamp: 1 } },
+        watchMarks: { [referral]: true } });
+    const { e, v, info } = await lessonPlayer(0, { initial: { favorites: { [savedName]: old } } });
+    v.currentTime = 0;
+    await e.tick(v);
+    assert.equal(v.currentTime, 45);
+    await e.tick(v, 2500);
+    await e.tick(v, 2500);
+    assert.deepEqual(Object.keys(e.bus.data.favorites), [savedName]);
+    const saved = e.bus.data.favorites[savedName];
+    assert.equal(saved.id, 'legacy');
+    assert.equal(saved.collectionId, info.collectionId);
+    assert.equal(saved.episode, '第5课');
+    assert.equal(saved.time, 45);
+    assert.equal(saved.introTime, 17);
+    assert.equal(saved.catalog.length, 5);
+    const lessonKey = 'https://www.bilibili.com/video/BV1Db411y7nf';
+    assert.deepEqual(Object.keys(saved.episodeProgress), [lessonKey]);
+    assert.equal(saved.watchMarks[lessonKey], true);
+});
+
+test('an unrelated numbered Bilibili video is not grouped into a course', async () => {
+    const { info } = await lessonPlayer(5);
+    assert.equal(info.collectionId, undefined);
+    assert.equal(info.series, '【其他课】9_示例');
 });
 
 test('collection metadata uses real episode and stable id, not playlist position', async () => {
